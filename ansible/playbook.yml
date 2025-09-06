@@ -1,0 +1,28 @@
+---
+- name: Déploiement Odoo on-premise
+  hosts: production
+  become: yes
+  vars:
+    odoo_version: "16.0"
+    postgres_version: "13"
+    domain_name: "odoo.example.com"
+    email_ssl: "admin@example.com"
+
+  roles:
+    - role: common
+      tags: common
+    - role: docker
+      tags: docker
+    - role: postgresql
+      tags: postgresql
+    - role: odoo
+      tags: odoo
+    - role: nginx
+      tags: nginx
+
+- name: Déploiement Monitoring
+  hosts: monitoring
+  become: yes
+  roles:
+    - role: monitoring
+      tags: monitoring

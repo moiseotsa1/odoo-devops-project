@@ -1,0 +1,37 @@
+---
+- name: Créer le répertoire pour Odoo
+  file:
+    path: "/opt/odoo"
+    state: directory
+    mode: '0755'
+
+- name: Copier les fichiers de configuration Docker
+  copy:
+    src: "{{ item }}"
+    dest: "/opt/odoo/"
+  with_fileglob:
+    - "../docker/docker-compose.yml"
+    - "../docker/odoo/Dockerfile"
+    - "../docker/odoo/entrypoint.sh"
+    - "../docker/odoo/requirements.txt"
+
+- name: Copier la configuration nginx
+  copy:
+    src: "../docker/nginx/nginx.conf"
+    dest: "/opt/odoo/nginx.conf"
+
+- name: Démarrer les containers Odoo
+  community.docker.docker_compose:
+    project_src: /opt/odoo
+    state: present
+
+- name: Vérifier que Odoo est en cours d'exécution
+  uri:
+    url: "http://localhost:8069/web"
+    method: GET
+    status_code: 200
+    timeout: 30
+  register: odoo_result
+  until: odoo_result.status == 200
+  retries: 10
+  delay: 10

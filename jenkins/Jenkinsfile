@@ -1,0 +1,85 @@
+pipeline {
+    agent any
+    environment {
+        AWS_ACCOUNT_ID = credentials('aws-account-id')
+        AWS_ACCESS_KEY_ID = credentials('aws-access-key')
+        AWS_SECRET_ACCESS_KEY = credentials('aws-secret-key')
+        DOCKER_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.eu-west-1.amazonaws.com"
+        ODOO_IMAGE = "${DOCKER_REGISTRY}/odoo-app:${env.BUILD_NUMBER}"
+        POSTGRES_IMAGE = "${DOCKER_REGISTRY}/postgres:13"
+    }
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main', 
+                url: 'https://github.com/votre-org/odoo-devops-project.git'
+            }
+        }
+        stage('Build') {
+            steps {
+                script {
+                    docker.build("${ODOO_IMAGE}", "./docker/odoo")
+                }
+            }
+        }
+        stage('Test') {
+            steps {
+                script {
+                    // Tests unitaires pour les modules custom
+                    sh 'python -m pytest tests/ -v'
+                    
+                    // Analyse de code
+                    sh 'pylint custom-addons/**/*.py'
+                }
+            }
+        }
+        stage('Push to ECR') {
+            steps {
+                script {
+                    docker.withRegistry('https://${DOCKER_REGISTRY}', 'ecr:eu-west-1:aws-credentials') {
+                        docker.image("${ODOO_IMAGE}").push()
+                    }
+                }
+            }
+        }
+        stage('Deploy to Production') {
+            steps {
+                script {
+                    ansiblePlaybook(
+                        playbook: 'ansible/playbook.yml',
+                        inventory: 'ansible/inventory',
+                        extras: '--tags deploy',
+                        credentialsId: 'ansible-ssh-key'
+                    )
+                }
+            }
+        }
+        stage('Smoke Test') {
+            steps {
+                script {
+                    // Test que l'application répond
+                    sh '''
+                        curl -f http://odoo.example.com/web/health || exit 1
+                    '''
+                    
+                    // Vérification de la base de données
+                    sh '''
+                        docker exec odoo_postgres psql -U odoo -d postgres -c "SELECT version();"
+                    '''
+                }
+            }
+        }
+    }
+    post {
+        always {
+            // Nettoyage et notifications
+            cleanWs()
+        }
+        success {
+            slackSend channel: '#odoo-deployments', message: "Déploiement réussi: ${env.BUILD_URL}"
+        }
+        failure {
+            slackSend channel: '#odoo-deployments', message: "Échec du déploiement: ${env.BUILD_URL}"
+        }
+    }
+}
